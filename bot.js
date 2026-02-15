@@ -1,6 +1,6 @@
 require("dotenv").config();
 
-const { Client, GatewayIntentBits, Partials } = require("discord.js");
+const { Client, GatewayIntentBits, Partials, PermissionsBitField } = require("discord.js");
 
 const client = new Client({
     intents: [
@@ -11,6 +11,10 @@ const client = new Client({
     ],
     partials: [Partials.Channel, Partials.Message, Partials.Reaction]
 });
+
+
+// ADDED: BOT POWER STATE
+let botEnabled = true;
 
 
 // CHANNEL IDS
@@ -37,6 +41,83 @@ const slotsTier34 = new Set();
 
 let masterThread = null;
 let masterThreadMessage = null;
+
+
+// ADDED: CLEAR CHANNEL FUNCTION
+async function clearBotMessages(channelId) {
+
+    const channel = await client.channels.fetch(channelId);
+
+    let lastId = null;
+
+    while (true) {
+
+        const options = { limit: 100 };
+
+        if (lastId) options.before = lastId;
+
+        const messages = await channel.messages.fetch(options);
+
+        if (messages.size === 0) break;
+
+        for (const message of messages.values()) {
+
+            if (message.author.id === client.user.id) {
+
+                try {
+                    await message.delete();
+                } catch {}
+            }
+        }
+
+        lastId = messages.last().id;
+    }
+}
+
+
+// ADDED: SHUTDOWN FUNCTION
+async function shutdownBot() {
+
+    console.log("Shutdown initiated");
+
+    botEnabled = false;
+
+    masterTeams.length = 0;
+
+    slotsTier12.clear();
+    slotsTier34.clear();
+
+    forwardedTeams.clear();
+
+    for (const key in assignedTiers) {
+        delete assignedTiers[key];
+    }
+
+    await clearBotMessages(TEAM_NAME_CHANNEL);
+    await clearBotMessages(SLOTS_CHANNEL);
+
+    console.log("Bot is now OFFLINE MODE");
+}
+
+
+// ADDED: POWER ON FUNCTION WITH FULL RESCAN
+async function powerOnBot() {
+
+    console.log("Power ON initiated");
+
+    botEnabled = true;
+
+    // Run full normal startup process
+    await scanTeamNames();
+
+    await createOrUpdateMasterThread();
+
+    await rescanRegistrationChannels();
+
+    await generateSlotsThreads();
+
+    console.log("Bot is now ONLINE MODE and fully synced");
+}
 
 
 // EXTRACT TEAM NAME
@@ -136,6 +217,8 @@ async function createOrUpdateMasterThread() {
 // FORWARD TO SLOTS CHANNEL
 async function forwardToSlotsChannel(team, tier, players) {
 
+    if (!botEnabled) return;
+
     const key = normalize(team);
 
     if (forwardedTeams.has(key)) return;
@@ -167,6 +250,8 @@ async function forwardToSlotsChannel(team, tier, players) {
 
 // PROCESS LIVE REGISTRATION
 async function processRegistration(message) {
+
+    if (!botEnabled) return;
 
     if (message.author.bot) return;
 
@@ -209,12 +294,13 @@ async function processRegistration(message) {
 // FIXED RESCAN REGISTRATION CHANNELS
 async function rescanRegistrationChannels() {
 
+    if (!botEnabled) return;
+
     console.log("Rescanning registration channels...");
 
     slotsTier12.clear();
     slotsTier34.clear();
 
-    // FIX: clear object properly
     for (const key in assignedTiers) {
         delete assignedTiers[key];
     }
@@ -270,6 +356,8 @@ async function rescanRegistrationChannels() {
 // GENERATE NUMBERED SLOT THREADS
 async function generateSlotsThreads() {
 
+    if (!botEnabled) return;
+
     const channel = await client.channels.fetch(SLOTS_CHANNEL);
 
     const msg12 = await channel.send("T1/T2 Slots");
@@ -316,6 +404,23 @@ client.on("messageCreate", async message => {
 
     if (message.author.bot) return;
 
+    const isAdmin = message.member.permissions.has(PermissionsBitField.Flags.Administrator);
+
+    // ADDED COMMANDS
+    if (message.content === "!shutdownbot" && isAdmin) {
+
+        await shutdownBot();
+        return;
+    }
+
+    if (message.content === "!poweronbot" && isAdmin) {
+
+        await powerOnBot();
+        return;
+    }
+
+    if (!botEnabled) return;
+
     if (message.content === "!rescanregs") {
 
         await rescanRegistrationChannels();
@@ -344,6 +449,7 @@ client.once("ready", async () => {
 
 // LOGIN
 client.login(process.env.TOKEN);
+
 // Dummy server for Render Web Service
 const http = require("http");
 
@@ -355,4 +461,3 @@ http.createServer((req, res) => {
 }).listen(PORT, () => {
     console.log(`Listening on port ${PORT}`);
 });
-
