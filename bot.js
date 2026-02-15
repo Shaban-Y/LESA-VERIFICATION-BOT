@@ -344,3 +344,15 @@ client.once("ready", async () => {
 
 // LOGIN
 client.login(process.env.TOKEN);
+// Dummy server for Render Web Service
+const http = require("http");
+
+const PORT = process.env.PORT || 3000;
+
+http.createServer((req, res) => {
+    res.writeHead(200);
+    res.end("Bot is running");
+}).listen(PORT, () => {
+    console.log(`Listening on port ${PORT}`);
+});
+
